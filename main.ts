@@ -108,7 +108,7 @@ for(let i=0;i<40320;i++){
 const bound2=(c,e,m)=>Math.max(cm[c*24+m],em[e*24+m],ce4[c*70+perm4[e]],ec4[e*70+perm4[c]]);
 
 const faces=all.map(m=>(m/3)|0);
-const isHalf=new Set(half);
+const isHalf=Uint8Array.from(all,m=>+half.includes(m));
 const ok=(f,p)=>f!==p&&(p<0||Math.abs(f-p)!==3||f>p);
 const menu=Array.from({length:7},(_,p)=>all.filter(m=>ok(faces[m],p-1)));
 const menu2=Array.from({length:7},(_,p)=>half.map((_,i)=>i).filter(i=>ok(faces[half[i]],p-1)));
@@ -134,7 +134,7 @@ function search(cube,bestLength,quota,lowerTotal){
   let work=0, best=null, stop=false, limit=bestLength, leafLimit=quota;
   function p2(c,e,m,depth,p,at) {
     if(++work>leafLimit)return false;
-    if(bound2(c,e,m)>depth)return false;
+    if(cm[c*24+m]>depth||em[e*24+m]>depth||ce4[c*70+perm4[e]]>depth||ec4[e*70+perm4[c]]>depth)return false;
     if(!depth)return !(c|e|m);
     for(const j of menu2[p+1]){
       phase2[at]=half[j];
@@ -165,17 +165,22 @@ function search(cube,bestLength,quota,lowerTotal){
     }
   }
   function p1(t,f,s,depth,p,at) {
-    if(++work>quota||h(t,f,s)>depth)return;
+    if(++work>quota||ts[t*495+s]>depth||fs[f*495+s]>depth||tf[t*2048+f]>depth)return;
     if(!depth){joinPhase(at,p);return}
     const a=t*18,b=f*18,c=s*18;
     for(const m of menu[p+1]){
-      if(depth===1&&isHalf.has(m)&&at)continue;
+      if(depth===1&&isHalf[m]&&at)continue;
       phase1[at]=m;p1(twist[a+m],flip[b+m],slice[c+m],depth-1,faces[m],at+1);
       if(stop||work>quota)return;
     }
   }
   for(let d=h(t,f,s);d<=12&&d<limit&&!stop&&work<=quota;d++)p1(t,f,s,d,-1,0);
   return best;
+}
+function leftTurn([cp,co,ep,eo], m) {
+  const [C,T,E,F]=move[m];
+  return [cp.map(x=>C[x]),co.map((or,j)=>(or+T[cp[j]])%3),
+    ep.map(x=>E[x]),eo.map((or,j)=>or^F[ep[j]])];
 }
 function solve(s){
   const plan=views.flatMap(([rotate,unmap])=>{
@@ -192,6 +197,14 @@ function solve(s){
     if(best.length<=14)break;
     const trial=search(cube,best.length,5000000,14);
     if(trial)best=unmap(trial,map,inv);
+  }
+  // Solve M*C then append M; this admits solutions whose last turn leaves the subgroup.
+  for(const m of [3,6,14,17]){
+    for(const [cube,map,inv] of plan){
+      if(best.length<=15)break;
+      const trial=search(leftTurn(cube,m),best.length-1,320000,14);
+      if(trial)best=unmap([...trial,m],map,inv);
+    }
   }
   return best.map(m=>F[faces[m]]+["","2","'"][m%3]).join(" ");
 }
