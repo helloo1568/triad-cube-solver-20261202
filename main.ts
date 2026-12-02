@@ -107,6 +107,43 @@ for(let i=0;i<40320;i++){
 }
 const bound2=(c,e,m)=>Math.max(cm[c*24+m],em[e*24+m],ce4[c*70+perm4[e]],ec4[e*70+perm4[c]]);
 
+// For the last few phase-one moves, retain the exact joint distance of
+// (twist, flip, slice) rather than the maximum of two-coordinate bounds.
+const radius=6, hashMask=(1<<23)-1, nearKeys=new Uint32Array(hashMask+1), nearDepth=new Uint8Array(hashMask+1);
+function nearSlot(id){
+  const key=id+1;
+  let h=Math.imul(key^(key>>>17),0x85ebca6b);
+  h=(h^(h>>>14))&hashMask;
+  while(nearKeys[h]!==0&&nearKeys[h]!==key)h=(h+1)&hashMask;
+  return h;
+}
+function initNear(){
+  const queue=new Uint32Array(hashMask+1);
+  let from=0,to=1;
+  queue[0]=homeSlice;nearKeys[nearSlot(homeSlice)]=homeSlice+1;
+  while(from<to){
+    const id=queue[from++],d=nearDepth[nearSlot(id)];
+    if(d===radius)break;
+    const ss=id%495, ff=((id-ss)/495)%2048, tt=Math.floor(id/(495*2048));
+    const a=tt*18,b=ff*18,c=ss*18;
+    for(let j=0;j<18;j++){
+      const v=(twist[a+j]*2048+flip[b+j])*495+slice[c+j],h=nearSlot(v);
+      if(!nearKeys[h]){
+        if(to>(hashMask>>>1))throw Error("near-state table exceeded its construction bound");
+        nearKeys[h]=v+1;nearDepth[h]=d+1;queue[to++]=v;
+      }
+    }
+  }
+}
+initNear();
+function admissible(t,f,s,d){
+  if(ts[t*495+s]>d||fs[f*495+s]>d||tf[t*2048+f]>d)return false;
+  if(d===radius||d===radius-1){
+    const id=(t*2048+f)*495+s,h=nearSlot(id);
+    return nearKeys[h]!==0&&nearDepth[h]<=d;
+  }
+  return true;
+}
 const faces=all.map(m=>(m/3)|0);
 const isHalf=Uint8Array.from(all,m=>+half.includes(m));
 const ok=(f,p)=>f!==p&&(p<0||Math.abs(f-p)!==3||f>p);
@@ -165,7 +202,7 @@ function search(cube,bestLength,quota,lowerTotal){
     }
   }
   function p1(t,f,s,depth,p,at) {
-    if(++work>quota||ts[t*495+s]>depth||fs[f*495+s]>depth||tf[t*2048+f]>depth)return;
+    if(++work>quota||!admissible(t,f,s,depth))return;
     if(!depth){joinPhase(at,p);return}
     const a=t*18,b=f*18,c=s*18;
     for(const m of menu[p+1]){
@@ -195,14 +232,14 @@ function solve(s){
   if(!best)throw Error("search could not establish a solution");
   for(const [cube,map,inv] of plan){
     if(best.length<=14)break;
-    const trial=search(cube,best.length,5000000,14);
+    const trial=search(cube,best.length,4000000,14);
     if(trial)best=unmap(trial,map,inv);
   }
   // Solve M*C then append M; this admits solutions whose last turn leaves the subgroup.
   for(const m of [3,6,14,17]){
     for(const [cube,map,inv] of plan){
       if(best.length<=15)break;
-      const trial=search(leftTurn(cube,m),best.length-1,320000,14);
+      const trial=search(leftTurn(cube,m),best.length-1,275000,14);
       if(trial)best=unmap([...trial,m],map,inv);
     }
   }
